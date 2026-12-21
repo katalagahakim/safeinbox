@@ -1,0 +1,13 @@
+{
+  "name": "openclaw-safeinbox",
+  "version": "0.1.0",
+  "description": "SafeInbox plugin for OpenClaw: reads email through three security barriers",
+  "type": "module",
+  "files": ["index.js", "core.js", "openclaw.plugin.json"],
+  "scripts": { "test": "node --test test.mjs" },
+  "peerDependencies": { "openclaw": ">=2026.3.24-beta.2" },
+  "openclaw": {
+    "extensions": ["./index.js"],
+    "compat": { "pluginApi": ">=2026.3.24-beta.2", "minGatewayVersion": "2026.3.24-beta.2" }
+  }
+}

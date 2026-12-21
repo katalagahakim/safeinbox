@@ -1,0 +1,26 @@
+// Merge into ~/.openclaw/openclaw.json. Use absolute paths. Add your own model provider as usual.
+{
+  agents: {
+    entries: {
+      safeinbox: {
+        workspace: "/absolute/path/to/safeinbox-workspace",
+        // First line of defence: this agent is only offered these two tools.
+        tools: { allow: ["safeinbox_inbox", "safeinbox_save_draft"] },
+      },
+    },
+  },
+  plugins: {
+    load: { paths: ["/absolute/path/to/safeinbox/openclaw-plugin"] },
+    entries: {
+      safeinbox: {
+        enabled: true,
+        config: {
+          repo: "/absolute/path/to/safeinbox",
+          inboxDir: "/absolute/path/to/inbox",
+          keysDir: "/absolute/path/to/my-keys",
+          python: "/absolute/path/to/safeinbox/.venv/bin/python",
+        },
+      },
+    },
+  },
+}

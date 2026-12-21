@@ -1,0 +1,20 @@
+{
+  "id": "safeinbox",
+  "name": "SafeInbox",
+  "description": "Reads email through trust, content and execution barriers",
+  "contracts": { "tools": ["safeinbox_inbox", "safeinbox_save_draft"] },
+  "activation": { "onStartup": true },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "agentId": { "type": "string" },
+      "inboxDir": { "type": "string" },
+      "repo": { "type": "string" },
+      "stateDir": { "type": "string" },
+      "keysDir": { "type": "string" },
+      "policyFile": { "type": "string" },
+      "python": { "type": "string" }
+    }
+  }
+}
