@@ -52,6 +52,21 @@ security boundary. SafeInbox assumes the model **will** be fooled and is built t
 
 SafeInbox never sends email. Its only effect is saving a draft file.
 
+## What's in this repo
+
+| Path | What it is |
+|---|---|
+| [`src/safeinbox/`](src/safeinbox) | The Python app and `safeinbox` command: signatures and encryption, scanner, quarantine, sandbox, approval, agent loop |
+| [`openclaw-plugin/`](openclaw-plugin) | The OpenClaw plugin: two tools, the policy hook, an example config and its tests |
+| [`policies/`](policies) | The rules for what the agent may do: one file enforced locally, one in OpenShell's format |
+| [`fixtures/`](fixtures) | Four sample emails (safe and malicious, signed and unsigned) and throwaway demo keys |
+| [`demo/`](demo) | The offline demo, the live OpenClaw run with a hostile model, and the video script |
+| [`tests/`](tests) | 111 tests, including attacks run with a barrier switched off |
+| [`SUBMISSION_POST.md`](SUBMISSION_POST.md) | The draft DEV post for the challenge |
+
+**Status:** a working challenge prototype. It reads `.eml` files from a folder. It does not connect
+to Gmail or other mail accounts, and it does not send email.
+
 ## How OpenClaw is used
 
 [`openclaw-plugin/`](openclaw-plugin) is a real OpenClaw plugin. It was loaded and run in OpenClaw
