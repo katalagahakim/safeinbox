@@ -220,3 +220,7 @@ Entered in the main track **All I Want for Clawmas**. Not entered for the North 
   from the existing OpenFused project.
 - No paid service is needed for the demo. Real use needs a model provider supported by OpenClaw.
 - `fixtures/demo_keys/age.key` is a throwaway key, published on purpose.
+
+## License
+
+[MIT](LICENSE)
