@@ -1,0 +1,13 @@
+# SafeInbox execution policy, enforced by src/safeinbox/sandbox.py on every tool call.
+# Default deny: anything not listed here is refused.
+# The same rules in NVIDIA OpenShell's own schema are in openshell_native.yaml.
+network:
+  methods: [GET]
+  allowlist: [example.com, api.example.com]
+filesystem:
+  input: ro
+  output: rw
+  tmp: rw
+binaries:
+  curl:
+    allowed_domains: [example.com]
