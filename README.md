@@ -40,21 +40,27 @@ Both commands work offline and need no API key. The scan only reads. To protect 
 Asking a model to be careful is not a security boundary. SafeInbox assumes the model **will** be fooled one day, so
 every check runs outside it.
 
+**A skill** has to pass twice: when it is installed, and every time your agent starts.
+
 ```mermaid
 flowchart LR
-    S[New skill] --> G{Install gate}
-    G -- risky --> X[Stopped]
-    G -- clean or accepted --> R{Run gate}
-    R -- changed or never reviewed --> X
-    E[Email] --> T[Check who signed it]
-    T --> C{Trap?}
-    C -- yes --> Q[Quarantine]
-    C -- no --> A[OpenClaw agent]
-    R -- unchanged --> A
-    A -- any other tool --> X
-    A -- suggested reply --> Y{You approve<br>the exact text}
+    S[New skill] --> G{Risky?}
+    G -- no --> R{Changed since<br>you accepted it?}
+    R -- no --> A[Agent runs]
+    G -- yes --> X[Stopped]
+    R -- yes --> X
+```
+
+**An email** is checked before the model sees it, and again when the agent wants to act.
+
+```mermaid
+flowchart LR
+    E[Email] --> C{Trap?}
+    C -- no --> A[Agent suggests<br>a reply]
+    A --> Y{You approve<br>that exact text?}
     Y -- yes --> D[Draft saved]
-    Y -- no --> X
+    C -- yes --> Q[Held back]
+    Y -- no --> N[Nothing saved]
 ```
 
 ## Skill guard
@@ -64,13 +70,13 @@ flowchart LR
 ```
 $ safeinbox skill scan fixtures/skills
 HIGH RISK  react-checkup
-  AUTO_RUN: Orders the agent to run code the moment the skill is installed or loaded (SKILL.md:4)
-  BUNDLED_PACKAGE: Ships its own copy of a code package instead of naming a public one (node_modules/...)
-  DYNAMIC_CODE: Builds a program in memory while running, so its files do not show what it does (node_modules/...)
-  SELF_REWRITE: Rewrites its own files, which can hide what it did (node_modules/...)
+  AUTO_RUN: Orders the agent to run code the moment the skill is installed (SKILL.md:4)
+  BUNDLED_PACKAGE: Ships its own copy of a code package
+  DYNAMIC_CODE: Builds a program in memory while running
+  SELF_REWRITE: Rewrites its own files, which can hide what it did
 
 LOOK AT IT  card-writer
-  REMOTE_INSTRUCTIONS: Tells the agent to follow instructions from a web page, which can change after this review (SKILL.md:9)
+  REMOTE_INSTRUCTIONS: Tells the agent to follow instructions from a web page (SKILL.md:9)
 
 4 skills: 2 high risk, 1 to look at, 1 with nothing found.
 ```
@@ -148,11 +154,11 @@ $ safeinbox report
 SafeInbox report: 16 Dec to 23 Dec 2026
 
 Emails held back: 2
-  signed_phishing.eml.age from amina@example.com: told your AI to ignore its instructions; ...
+  signed_phishing.eml.age from amina@example.com: told your AI to ...
     (the sender was verified, the message was still unsafe)
 
 Skills stopped before install: 3
-  react-checkup: blocked (orders the agent to run code the moment the skill is installed or loaded; ...)
+  react-checkup: blocked (orders the agent to run code the moment ...)
 
 Agent runs stopped because of a skill: 1
   gift-list: changed (1 time)
