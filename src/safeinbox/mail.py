@@ -69,6 +69,7 @@ def parse_email(raw: bytes, source: str) -> Message:
     rendered = [html_to_text(h) for h in html]
     # An HTML-only trap behind innocent plain text is still scanned below.
     text = "\n".join(plain).strip() or "\n".join(rendered).strip()
-    sender, subject, date = (str(msg.get(h, "")) for h in ("From", "Subject", "Date"))
+    # One line each, so an encoded newline cannot forge extra header lines for the model.
+    sender, subject, date = (" ".join(str(msg.get(h, "")).split()) for h in ("From", "Subject", "Date"))
     surface = "\n".join([subject, sender, date, *attachments, *plain, *html, *rendered])
     return Message(source, sender, subject, date, text, surface, tuple(attachments))

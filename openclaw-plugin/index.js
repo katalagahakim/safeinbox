@@ -1,5 +1,5 @@
 import { definePluginEntry } from "openclaw/plugin-sdk/plugin-entry";
-import { Guard } from "./core.js";
+import { Guard, skillGate } from "./core.js";
 
 const text = (value) => ({ content: [{ type: "text", text: value }], details: {} });
 
@@ -14,6 +14,11 @@ export default definePluginEntry({
     const guard = new Guard(api.pluginConfig ?? {});
 
     api.on("before_tool_call", (event, ctx) => guard.beforeToolCall(event, ctx), { priority: 100 });
+
+    // Opt-in. OpenClaw also requires hooks.allowConversationAccess for this hook. The event, which
+    // holds the conversation, is deliberately not read or passed on.
+    const config = api.pluginConfig ?? {};
+    if (config.skillDirs?.length) api.on("before_agent_run", () => skillGate(config), { priority: 100 });
 
     api.registerTool({
       name: "safeinbox_inbox",

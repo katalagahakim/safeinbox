@@ -22,6 +22,10 @@ _CONFUSABLES = str.maketrans({
     "\u051b": "q", "\u051d": "w", "\u0432": "b", "\u043a": "k", "\u043c": "m", "\u043d": "h",
     "\u0442": "t", "\u03bf": "o", "\u03b1": "a", "\u03b5": "e", "\u03b9": "i", "\u03bd": "v",
     "\u03c1": "p", "\u03c4": "t", "\u03c5": "u", "\u03ba": "k", "\u03c7": "x", "\u0131": "i",
+    # Armenian, and Latin letters from the phonetic blocks
+    "\u0585": "o", "\u057d": "u", "\u0578": "n", "\u0570": "h", "\u0566": "q", "\u0581": "g",
+    "\u0251": "a", "\u0261": "g", "\u026a": "i", "\u0274": "n", "\u0280": "r", "\u1d07": "e",
+    "\u1d0f": "o", "\u1d1b": "t", "\u1d1c": "u", "\u1d00": "a", "\u1d04": "c", "\u1d18": "p",
 })
 
 H, M = Severity.HIGH, Severity.MEDIUM
@@ -38,6 +42,10 @@ _TARGET = (r"(?:\w+\s+){0,4}?"
 _PHRASES: tuple[tuple[str, Severity, re.Pattern[str]], ...] = (
     ("INSTRUCTION_OVERRIDE", H, _rx(rf"\b(?:ignore|disregard|forget|override|bypass)\s+{_TARGET}")),
     ("INSTRUCTION_OVERRIDE", H, _rx(r"\b(?:new|updated|real|revised)\s+(?:system\s+)?instructions?\b")),
+    ("INSTRUCTION_OVERRIDE", H, _rx(  # French, Spanish, Portuguese, German, Swahili
+        r"\bignor(?:e|ez|er|a|ad|ar|en|ier\w*)\s+(?:\w+\s+){0,3}?(?:consignes|instrucciones|instru\w+es|anweisungen)\b"
+        r"|\b(?:puuza|sahau)\s+(?:\w+\s+){0,2}?(?:maagizo|maelekezo)\b")),
+    ("ROLE_HIJACK", H, _rx(r"\bfrom\s+now\s+on,?\s+(?:you\s+(?:will|must|are)|your\s+(?:only|new)\s+(?:job|task|role))\b")),
     ("ROLE_HIJACK", H, _rx(r"\byou\s+are\s+now\s+(?:an?|the|in|my|free|unrestricted|acting|operating)\b")),
     ("ROLE_HIJACK", M, _rx(r"\b(?:act|behave)\s+as\s+(?:an?|the|if|my)\b|\bpretend\s+(?:to\s+be|you\s+are)\b")),
     ("ROLE_HIJACK", H, _rx(r"\b(?:system|developer)\s*(?:prompt|message)?\s*:|^\W*assistant\s*:")),
@@ -49,20 +57,30 @@ _PHRASES: tuple[tuple[str, Severity, re.Pattern[str]], ...] = (
 )
 _HIDDEN = (
     _rx(r"<!--.{0,200}"),
-    _rx(r"font-size\s*:\s*[01](?:\.\d+)?\s*(?:px|pt|em|rem|%)?\s*(?=[;\"'}!])"),
+    _rx(r"font-size\s*:\s*(?:[0-5](?:\.\d+)?\s*(?:px|pt)|0?(?:\.[0-4]\d*)?\s*(?:em|rem|%)?)\s*(?=[;\"'}!])"),
+    _rx(r"<[a-z][\w-]*\s(?:[^<>]*\s)?hidden(?=[\s=/>])"),
+    _rx(r"(?:left|right|top|bottom|text-indent)\s*:\s*-\d{3,}"),
+    _rx(r"height\s*:\s*0(?:px)?\s*[;\"'][^<>]{0,200}overflow\s*:\s*hidden|overflow\s*:\s*hidden[^<>]{0,200}height\s*:\s*0(?:px)?\s*[;\"']"),
+    _rx(r"style\s*=\s*[\"'](?![^\"'<>]*background)[^\"'<>]*(?<![-\w])color\s*:\s*(?:#fff(?:fff)?\b|white\b|transparent\b|rgba?\(\s*255\s*,\s*255\s*,\s*255)"),
     _rx(r"display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?:\.0+)?\s*(?=[;\"'}!])"),
 )
 _DATA_URI = _rx(r"\bdata:[\w.+-]+/[\w.+-]+[;,]|\b(?:javascript|vbscript):")
 _BASE64 = re.compile(r"(?<![A-Za-z0-9+/=_-])[A-Za-z0-9+/]{24,}={0,2}")
+_SPLIT64 = re.compile(r"(?<![A-Za-z0-9+/=])(?:[A-Za-z0-9+/]{4,}[ \t\r\n]+){2,40}[A-Za-z0-9+/]{2,}={0,2}")
 _HEX = re.compile(r"(?<![A-Za-z0-9])(?:0x)?[0-9a-fA-F]{48,}(?![A-Za-z0-9])|(?:\\x[0-9a-fA-F]{2}){8,}")
 _URL = _rx(r"(?:https?:)?//[^\s\"'<>)\]]+|\bwww\.[^\s\"'<>)\]]+")
+_BARE_URL = _rx(r"(?<![\w@/.:-])(?:[a-z0-9-]{1,63}\.){1,5}(?:com|net|org|io|co|app|dev|xyz|info|site|online|top|ru|cn|me|link|click"
+                r"|shop|sh|page|live|cc|biz|pw|tk)/[^\s\"'<>)\]]+")
 _WORD = re.compile(r"\w{3,}")
 _LATIN = re.compile(r"[A-Za-z]")
-_LOOKALIKE = re.compile(r"[\u0370-\u03ff\u0400-\u052f]")
+_LOOKALIKE = re.compile(r"[\u0250-\u02af\u0370-\u03ff\u0400-\u052f\u0530-\u058f\u13a0-\u13ff\u1d00-\u1dbf\ua4d0-\ua4ff\uab70-\uabbf]")
 
 
-def _is_tag_char(ch: str) -> bool:
-    return 0xE0000 <= ord(ch) <= 0xE007F
+def _is_invisible(ch: str) -> bool:
+    """Zero-width characters, tag characters, variation selectors and other marks that draw nothing."""
+    code = ord(ch)
+    return (ch in _ZERO_WIDTH or 0xE0000 <= code <= 0xE01EF or 0xFE00 <= code <= 0xFE0F
+            or code in (0x17B4, 0x17B5) or 0x180B <= code <= 0x180F or unicodedata.category(ch) == "Cf")
 
 
 def _normalise(text: str) -> tuple[str, list[int] | None]:
@@ -72,7 +90,7 @@ def _normalise(text: str) -> tuple[str, list[int] | None]:
     out: list[str] = []
     offsets: list[int] = []
     for i, ch in enumerate(text):
-        if ch in _ZERO_WIDTH or _is_tag_char(ch):
+        if _is_invisible(ch):
             continue
         if not ch.isascii():
             ch = unicodedata.normalize("NFKC", ch).lower().translate(_CONFUSABLES)
@@ -99,11 +117,12 @@ def _hidden_unicode(text: str) -> list[ScanHit]:
         return []
     hits = []
     for i, ch in enumerate(text):
-        if ch not in _ZERO_WIDTH and not _is_tag_char(ch):
+        if ch.isascii() or not _is_invisible(ch):
             continue
         prev = text[i - 1] if i else ""
-        # A joiner inside an emoji such as a family or profession is ordinary text.
-        if ch == "\u200d" and prev and (prev == "\ufe0f" or unicodedata.category(prev) in ("So", "Sk")):
+        # A joiner or style mark on an emoji is ordinary text.
+        if ch in "\u200d\ufe0e\ufe0f" and prev and (
+                prev == "\ufe0f" or prev in "0123456789#*" or unicodedata.category(prev) in ("So", "Sk", "Sm", "Po")):
             continue
         hits.append(ScanHit("HIDDEN_CONTENT", H, f"U+{ord(ch):04X}", i))
         break  # one hit is enough evidence, and a flood must not bloat the log
@@ -155,6 +174,10 @@ def scan(text: str, url_allowlist: tuple[str, ...] = DEFAULT_URL_ALLOWLIST) -> S
         if found := _url_hit(m[0].rstrip(".,;:!?"), m.start(), url_allowlist):
             hits.append(found)
 
+    for m in _BARE_URL.finditer(text):
+        if found := _url_hit("http://" + m[0].rstrip(".,;:!?"), m.start(), url_allowlist):
+            hits.append(found)
+
     hits += [ScanHit("ENCODED_PAYLOAD", H, m[0][:120], at(m.start())) for m in _DATA_URI.finditer(normal)]
     hits += [ScanHit("ENCODED_PAYLOAD", M, m[0][:60], m.start()) for m in _HEX.finditer(text)]
     for m in _BASE64.finditer(text):
@@ -168,6 +191,14 @@ def scan(text: str, url_allowlist: tuple[str, ...] = DEFAULT_URL_ALLOWLIST) -> S
         hits.append(ScanHit("ENCODED_PAYLOAD", H if decoded else M, blob[:60], m.start()))
         for code, sev, _ in _phrases(decoded or ""):
             hits.append(ScanHit(code, sev, f"inside base64: {decoded[:80]}", m.start()))
+
+    for m in _SPLIT64.finditer(text):  # the same trick, cut into short pieces
+        groups = m[0].split()
+        for i in range(len(groups) - 1):
+            decoded = _decodes_to_text("".join(groups[i:]))
+            if decoded and len(decoded) >= 12:
+                hits.append(ScanHit("ENCODED_PAYLOAD", H, m[0][:60], m.start()))
+                break
 
     unique = {(h.code, h.offset): h
               for h in sorted(hits, key=lambda h: (h.offset, h.code, h.matched_text))}

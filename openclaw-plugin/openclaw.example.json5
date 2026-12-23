@@ -9,12 +9,34 @@
       },
     },
   },
+  security: {
+    // Ask SafeInbox before OpenClaw installs or updates any skill.
+    // On Windows, OpenClaw refuses policy programs on a drive where other users can write to a
+    // parent folder, and then blocks every install. Leave this out there and rely on skillDirs.
+    installPolicy: {
+      enabled: true,
+      targets: ["skill"],
+      exec: {
+        source: "exec",
+        // A real file, not a link. `readlink -f .venv/bin/python` prints it.
+        command: "/usr/bin/python3.11",
+        args: ["-m", "safeinbox", "--state", "/absolute/path/to/safeinbox-state", "skill", "policy"],
+        env: { PYTHONPATH: "/absolute/path/to/safeinbox/src:/absolute/path/to/safeinbox/.venv/lib/python3.11/site-packages" },
+      },
+    },
+  },
   plugins: {
     load: { paths: ["/absolute/path/to/safeinbox/openclaw-plugin"] },
     entries: {
       safeinbox: {
         enabled: true,
+        // Needed only for skillDirs: lets the plugin stop a run before the model is called.
+        // SafeInbox does not read the conversation.
+        hooks: { allowConversationAccess: true },
         config: {
+          // Stop any agent if a skill in these folders changed or was never reviewed.
+          skillDirs: ["/absolute/path/to/safeinbox-workspace/skills"],
+          stateDir: "/absolute/path/to/safeinbox-state",
           repo: "/absolute/path/to/safeinbox",
           inboxDir: "/absolute/path/to/inbox",
           keysDir: "/absolute/path/to/my-keys",

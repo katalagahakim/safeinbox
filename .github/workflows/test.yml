@@ -1,0 +1,34 @@
+name: tests
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: python -m pip install -e '.[dev]'
+      - run: pytest -q
+      - run: node --test test.mjs
+        working-directory: openclaw-plugin
+      - run: ./demo/run_demo.sh
+  real-openclaw:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        demo: [openclaw_live, skills_live]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "24" }
+      - run: npm install -g openclaw@2026.12.16
+      # A private copy of Python: OpenClaw refuses policy programs in folders others can write to.
+      - run: |
+          sudo apt-get update -q && sudo apt-get install -yq python3-venv
+          /usr/bin/python3 -m venv "$HOME/venv" && "$HOME/venv/bin/python" -m pip install -q -e .
+      - run: '"$HOME/venv/bin/python" demo/${{ matrix.demo }}.py'

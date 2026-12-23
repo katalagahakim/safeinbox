@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from .crypto import generate_age_identity, generate_signing_key, seal
+from .skills import sign
 
 SENDER = "amina@example.com"
 
@@ -22,6 +23,14 @@ def build(root: Path) -> None:
         plain = (root / "plain" / f"{name}.eml").read_bytes()
         env = seal(plain, SENDER, sign_secret, age_public, "2026-12-20T09:00:00+00:00")
         (root / f"{name}.eml.age").write_bytes((env.to_json() + "\n").encode())
+    sign_skills(root)
+
+
+def sign_skills(root: Path) -> None:
+    secret, public = generate_signing_key()  # the publisher's secret is never saved
+    (root / "demo_keys" / "publishers.json").write_bytes((json.dumps({"nakato-tools": public}, indent=2) + "\n").encode())
+    for name in ("gift-list", "parcel-tracker-pro"):
+        sign(root / "skills" / name, "nakato-tools", secret)
 
 
 if __name__ == "__main__":

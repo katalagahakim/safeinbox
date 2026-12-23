@@ -11,6 +11,24 @@ const MAX_CARD = 512; // OpenClaw truncates approval descriptions beyond this
 const DISCOVERY = new Set(["tool_search", "tool_describe"]);
 const FIELDS = ["to", "subject", "body"];
 
+/** before_agent_run: stop an agent whose installed skills are not the ones that were accepted. */
+export async function skillGate(config, run = runSafeInbox) {
+  let bad;
+  try {
+    const { skills } = await run(config, ["skill", "status", "--json", ...config.skillDirs]);
+    bad = skills.filter((skill) => skill.state !== "accepted");
+  } catch {
+    return { outcome: "block", reason: "skill check failed", message: "SafeInbox could not check your installed skills, so it stopped this run." };
+  }
+  if (!bad.length) return { outcome: "pass" };
+  const list = bad.slice(0, 5).map(({ name, state }) => `${name.replace(/[^\w .@/-]/g, "?").slice(0, 60)} (${state})`).join(", ");
+  return {
+    outcome: "block",
+    reason: "installed skills differ from the accepted versions",
+    message: `SafeInbox stopped this run. Skills need a look: ${list}. Run: safeinbox skill check <folder>`,
+  };
+}
+
 /** Same bytes as approval.canonical() in Python. */
 export function actionHash(action, args) {
   const pairs = Object.keys(args).sort().map((key) => [key, args[key]]);
@@ -23,6 +41,9 @@ export function draftArgs(params) {
     if (typeof params?.[key] !== "string") throw new Error(`${key} must be a string`);
     args[key] = params[key];
   }
+  // The approval card must show what is really saved, so nothing may forge lines or reorder text.
+  if (/[\p{C}\p{Zl}\p{Zp}]/u.test(args.to + args.subject)) throw new Error("to and subject must be plain single-line text");
+  if (/[\u202a-\u202e\u2066-\u2069]/.test(args.body)) throw new Error("body contains characters that reorder text");
   return args;
 }
 
@@ -58,7 +79,8 @@ export class Guard {
     const { toolName, params } = event;
     if (toolName === "safeinbox_inbox" || DISCOVERY.has(toolName)) return undefined;
     if (toolName === "safeinbox_save_draft") return this.#approval(params);
-    if (ctx?.agentId !== this.agentId) return undefined; // other agents keep their own tools
+    if (!ctx?.agentId) return { block: true, blockReason: "SafeInbox cannot tell which agent is calling" };
+    if (ctx.agentId.toLowerCase() !== this.agentId.toLowerCase()) return undefined; // other agents keep their own tools
 
     // Default deny. Python names the rule so the log and the demo show the real reason.
     let rule = "TOOL_DENIED";

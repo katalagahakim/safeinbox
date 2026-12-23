@@ -44,6 +44,19 @@ SafeInbox policy NETWORK_METHOD_DENIED: exec is not permitted for this agent
 
 The draft was refused too. You can run this yourself without an API key.
 
+**Skills are the other inbox.** This month, malicious copies of popular skills reached the Hot and Trending
+lists on skills.sh. [JFrog](https://research.jfrog.com/post/leaderboardcoup-skills-sh-campaign-windows-infostealer/)
+counted about 10,000 of them. One was rated Safe by all three scanners and still carried a password stealer. After
+it ran, the malware swapped itself for a clean file.
+
+So I pointed the same three barriers at skills. SafeInbox reads every file and ignores install counts and badges.
+When it accepts a skill, it locks the exact files by hash. If one byte changes later, my plugin stops the agent
+before the model is called. In real OpenClaw, a harmless copy of that malware's structure got zero model calls,
+and so did a good skill after I edited one file.
+
+**I attacked my own project.** An audit of the first version found that a hijacked model in my Python loop could write
+a draft file without approval. That is fixed, and each bypass from the audit is now a test.
+
 **What it does not do.** The scanner knows patterns, not intent, so it will miss some things. That
 is why the third barrier does not depend on it. Newsletters with many links are often quarantined
 until you allow their domains. The sandbox here is a local stand-in. I include a matching NVIDIA

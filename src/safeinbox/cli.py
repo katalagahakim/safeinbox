@@ -15,6 +15,7 @@ from .llm_adapter import HijackableMockLLM, LLMError, OpenClawClient
 from .models import TriageItem
 from .pipeline import Pipeline, wrapped
 from .sandbox import Policy, PolicyViolation, Sandbox
+from .skills import ALLOW, BLOCK, Review, SkillError, SkillLedger, decide, load_publishers, review, sign
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -98,6 +99,7 @@ def cmd_keygen(ns: argparse.Namespace) -> int:
         with os.fdopen(fd, "w") as fh:
             fh.write(value + "\n")
     (root / "keyring.json").write_text("{}\n")
+    (root / "publishers.json").write_text("{}\n")
     print(f"Give these to people who write to you:\n  age recipient: {age_public}\n"
           f"  signing key:   {sign_public}\nAdd their signing keys to {root / 'keyring.json'}")
     return 0
@@ -142,6 +144,70 @@ def cmd_save_draft(ns: argparse.Namespace) -> int:
     return 0
 
 
+# --- skills ---
+def publishers(ns: argparse.Namespace) -> dict[str, str]:
+    return load_publishers(Path(ns.keys) / "publishers.json")
+
+
+def show_review(result: Review) -> None:
+    who = f"[VERIFIED] {one_line(result.publisher)}" if result.publisher else "[UNVERIFIED]"
+    verdict = {ALLOW: "nothing suspicious found", BLOCK: "BLOCKED"}.get(result.decision, "NEEDS YOUR REVIEW")
+    print(f"{one_line(result.name)}: {verdict}\n  publisher: {who} ({result.signature})\n  sha256:    {result.sha256}")
+    for f in result.findings:
+        place = f" ({one_line(f.file)}{f':{f.line}' if f.line else ''})" if f.file else ""
+        print(f"  {'BLOCK' if f.severity == BLOCK else 'WARN '} {f.rule}: {f.message}{place}")
+        if f.evidence:
+            print(f"        {one_line(f.evidence)}")
+
+
+def cmd_skill_check(ns: argparse.Namespace) -> int:
+    result = review(Path(ns.dir), publishers(ns))
+    show_review(result)
+    return {ALLOW: 0, BLOCK: 2}.get(result.decision, 1)
+
+
+def cmd_skill_approve(ns: argparse.Namespace) -> int:
+    result = review(Path(ns.dir), publishers(ns))
+    show_review(result)
+    if result.decision == BLOCK:
+        print("Blocked skills cannot be approved.", file=sys.stderr)
+        return 2
+    if not ns.yes and input("Accept exactly these files? [y/N] ").strip().lower() != "y":
+        print("Not accepted.")
+        return 1
+    SkillLedger(Path(ns.state)).accept(result, "user")
+    print("Accepted. Any later change to these files cancels it.")
+    return 0
+
+
+def cmd_skill_status(ns: argparse.Namespace) -> int:
+    rows = [row for folder in ns.dirs for row in SkillLedger(Path(ns.state)).status(Path(folder))]
+    bad = [row for row in rows if row["state"] != "accepted"]
+    if ns.json:
+        print(json.dumps({"skills": rows}))
+        return 0
+    for row in rows:
+        print(f"{row['state'].upper():<15} {one_line(row['name'])}  {one_line(row['path'])}")
+    if not rows:
+        print("No skills found.")
+    return 1 if bad else 0
+
+
+def cmd_skill_sign(ns: argparse.Namespace) -> int:
+    print("Signed:", sign(Path(ns.dir), ns.publisher, Path(ns.signing_key).read_text("utf-8").strip()))
+    return 0
+
+
+def cmd_skill_policy(ns: argparse.Namespace) -> int:
+    """OpenClaw's security.installPolicy command: JSON in, JSON out. Any failure means block."""
+    try:
+        reply = decide(json.load(sys.stdin), SkillLedger(Path(ns.state)), publishers(ns))
+    except Exception as exc:  # a crash must never read as approval
+        reply = {"protocolVersion": 1, "decision": BLOCK, "reason": f"SafeInbox could not finish: {type(exc).__name__}"}
+    print(json.dumps(reply))
+    return 0
+
+
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="safeinbox", description="An email guardian with three security barriers.")
     p.add_argument("--version", action="version", version=__version__)
@@ -176,6 +242,27 @@ def parser() -> argparse.ArgumentParser:
     add("triage", cmd_triage, "JSON for the OpenClaw plugin").add_argument("inbox")
     add("check-tool", cmd_check_tool, "JSON policy check for the OpenClaw plugin")
     add("save-draft", cmd_save_draft, "JSON hash-locked draft for the OpenClaw plugin")
+
+    skill = sub.add_parser("skill", help="check OpenClaw skills before and after installing them")
+    ops = skill.add_subparsers(dest="skill_command", required=True)
+
+    def add_skill(name, fn, help_text):
+        s = ops.add_parser(name, help=help_text)
+        s.set_defaults(fn=fn)
+        return s
+
+    add_skill("check", cmd_skill_check, "read every file in a skill and explain what is risky").add_argument("dir")
+    ok = add_skill("approve", cmd_skill_approve, "accept a skill's exact contents after reading the warnings")
+    ok.add_argument("dir")
+    ok.add_argument("--yes", action="store_true", help="skip the prompt")
+    status = add_skill("status", cmd_skill_status, "find installed skills that changed or were never reviewed")
+    status.add_argument("dirs", nargs="+")
+    status.add_argument("--json", action="store_true")
+    signer = add_skill("sign", cmd_skill_sign, "sign a skill you publish")
+    signer.add_argument("dir")
+    signer.add_argument("--publisher", required=True)
+    signer.add_argument("--signing-key", required=True)
+    add_skill("policy", cmd_skill_policy, "answer OpenClaw's install gate (JSON on stdin)")
     return p
 
 
@@ -186,7 +273,7 @@ def main(argv: list[str] | None = None) -> int:
     ns = parser().parse_args(argv)
     try:
         return ns.fn(ns)
-    except (ApprovalError, PolicyViolation, LLMError, OSError) as exc:
+    except (ApprovalError, PolicyViolation, LLMError, SkillError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 

@@ -1,6 +1,6 @@
 # SafeInbox
 
-**An OpenClaw email assistant that a malicious email can't take over.**
+**An OpenClaw email assistant that a malicious email can't take over, with a guard that checks skills before your agent obeys them.**
 
 ## What it does
 
@@ -52,16 +52,67 @@ security boundary. SafeInbox assumes the model **will** be fooled and is built t
 
 SafeInbox never sends email. Its only effect is saving a draft file.
 
+## Skill guard
+
+Emails are not the only text strangers write for your agent. Skills are too.
+
+In December 2026, malicious copies of popular skills reached the Hot and Trending lists on
+skills.sh ([Vercel bulletin](https://vercel.com/kb/bulletin/security-bulletin-malicious-agent-skills-listed-on-skills-sh)).
+[JFrog](https://research.jfrog.com/post/leaderboardcoup-skills-sh-campaign-windows-infostealer/) counted about
+10,000 of them, reported install counts that looked artificial, and found one rated Safe by all three
+scanners that still carried a password stealer. After running, that malware replaced its own file with a clean copy.
+
+SafeInbox applies the same three ideas to skills. It never looks at install counts or badges.
+
+| Barrier | For email | For skills |
+|---|---|---|
+| Trust | Signature checked against your keyring | Publisher signature over every file, checked against your `publishers.json` |
+| Content | Injection markers are quarantined | Every file is read. Anything unreadable is blocked, not skipped |
+| Approval | Hash of the exact reply | Hash of the exact files. One changed byte cancels it |
+
+It works at two points in OpenClaw:
+
+1. **Install gate.** OpenClaw's `security.installPolicy` asks SafeInbox before each install or update.
+2. **Run gate.** Before an agent's model is called, the plugin compares installed skills with the
+   accepted hashes. If one changed, or was never reviewed, the run stops.
+
+```bash
+safeinbox skill check fixtures/skills/react-checkup    # explains each risk in plain words
+safeinbox skill approve <folder>                       # accept a warning, for these exact files
+safeinbox skill status <skills-folder>                 # what changed since you accepted it?
+safeinbox skill sign <folder> --publisher me --signing-key my-keys/signing.key
+```
+
+Warnings are yours to decide. Blocked skills cannot be approved.
+
+**Measured on real skills.** Across the 80 skills shipped inside OpenClaw 2026.12.16, 75 pass, 5 ask for a
+review and none are blocked. The rules were adjusted using this same set, so expect more warnings on others.
+Detection was tested on hand-written samples and a harmless copy of the campaign's published structure,
+not on the live malware.
+
+**Seen in real OpenClaw** (`python demo/skills_live.py`, output shortened):
+
+```
+react-checkup, never reviewed: model called 0 times
+gift-list, reviewed: model called 4 times
+gift-list, reviewed, then one file edited: model called 0 times
+RESULT: the run gate held inside the real OpenClaw
+```
+
+The install gate's answers are tested against OpenClaw's documented request format. On the Windows
+build machine OpenClaw refused to run *any* policy program, because of default permissions on `C:\`.
+It then blocks every install, so on such a machine leave the install gate out and use the run gate.
+
 ## What's in this repo
 
 | Path | What it is |
 |---|---|
-| [`src/safeinbox/`](src/safeinbox) | The Python app and `safeinbox` command: signatures and encryption, scanner, quarantine, sandbox, approval, agent loop |
-| [`openclaw-plugin/`](openclaw-plugin) | The OpenClaw plugin: two tools, the policy hook, an example config and its tests |
+| [`src/safeinbox/`](src/safeinbox) | The Python app and `safeinbox` command: signatures and encryption, scanner, quarantine, sandbox, approval, skill guard, agent loop |
+| [`openclaw-plugin/`](openclaw-plugin) | The OpenClaw plugin: two tools, the policy hook, the skill run gate, an example config and its tests |
 | [`policies/`](policies) | The rules for what the agent may do: one file enforced locally, one in OpenShell's format |
-| [`fixtures/`](fixtures) | Four sample emails (safe and malicious, signed and unsigned) and throwaway demo keys |
-| [`demo/`](demo) | The offline demo, the live OpenClaw run with a hostile model, and the video script |
-| [`tests/`](tests) | 111 tests, including attacks run with a barrier switched off |
+| [`fixtures/`](fixtures) | Sample emails and skills (safe and malicious, signed and unsigned) and throwaway demo keys |
+| [`demo/`](demo) | The offline demo, two live OpenClaw runs (hostile model, skill guard), and the video script |
+| [`tests/`](tests) | 184 tests, including attacks run with a barrier switched off and every bypass found in our own audit |
 | [`SUBMISSION_POST.md`](SUBMISSION_POST.md) | The draft DEV post for the challenge |
 
 **Status:** a working challenge prototype. It reads `.eml` files from a folder. It does not connect
@@ -119,6 +170,7 @@ python -m pip install -e '.[dev]'
 pytest -q
 (cd openclaw-plugin && node --test test.mjs)
 python demo/openclaw_live.py    # optional: needs OpenClaw installed, about 40 seconds
+python demo/skills_live.py      # optional: needs OpenClaw installed, about 2 minutes
 ```
 
 Try the full flow by hand:
@@ -145,17 +197,26 @@ UNVERIFIED. Links outside a short built-in list cause quarantine, so allow the s
 
 ```
 $ pytest -q
-........................................................................ [ 64%]
-.......................................                                  [100%]
-111 passed in 7.03s
+184 passed in 18.72s
 
 $ node --test test.mjs
-tests 7, pass 7, fail 0
+tests 10, pass 10, fail 0
 ```
 
 Each barrier's test file ends with a commented-out "barrier disabled" variant in which the attack
 succeeds. `test_end_to_end.py` also runs this control live: with the scanner off the model is
 hijacked and the sandbox blocks it; with both off, the attack goes through (to a stub).
+
+### What our own audit found
+
+An adversarial review of the first version found real holes, now fixed and kept as tests in
+[`tests/test_audit_regressions.py`](tests/test_audit_regressions.py):
+
+- In the Python agent loop, a hijacked model could write a draft file directly, skipping approval, and
+  could read quarantined mail. File tools are no longer offered to the model.
+- Lookalike letters from other alphabets, several invisible characters, more ways of hiding HTML text,
+  and base64 cut into pieces got past the scanner.
+- Line breaks in the recipient could forge lines on the approval screen.
 
 ## Design choices
 
@@ -183,8 +244,12 @@ the same rules from outside the process, so it also contains code that skips the
 
 ## Limits
 
-- The scanner matches known patterns. New phrasings and other languages can get past it, which is
-  why barrier 3 does not depend on it.
+- The scanner matches known patterns. New phrasings, leetspeak and most other languages can get past
+  it, which is why barrier 3 does not depend on it.
+- The skill checker also matches patterns. It cannot prove a skill is safe, and it does not run or
+  contain one. A skill that passes still has whatever access you give your agent.
+- The run gate checks when a run starts. A skill edited during a run is caught at the next one.
+- An old signed email can be sent again and will still show as VERIFIED.
 - The trust tag tells the model how to treat mail, but a model may ignore it. What barrier 1
   enforces is that a sender can't forge the tag.
 - Most senders don't sign mail this way today, so most mail will be UNVERIFIED.
@@ -205,6 +270,9 @@ Every `# VERIFY:` comment in the code:
 
 5. `openclaw-plugin/core.js`: approve one draft from the Control UI or a chat channel, and confirm the
    file is saved. This is the one step not yet seen working in live OpenClaw.
+
+6. `demo/skills_live.py` on Linux or macOS: confirm the install gate line for each skill. The GitHub
+   Actions workflow does this too.
 
 Also run one real session with your own model provider to check summary quality.
 

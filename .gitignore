@@ -4,6 +4,7 @@ __pycache__/
 *.egg-info/
 .venv/
 node_modules/
+!fixtures/skills/react-checkup/node_modules/
 .env
 .safeinbox/
 demo/out/

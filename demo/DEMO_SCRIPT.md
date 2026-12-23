@@ -15,6 +15,10 @@ the saved output. Say so on screen.
 | 1:10 | `cat /tmp/live.txt`, scroll to the `exec` result | "And this is the real OpenClaw agent loop, recorded earlier, with a hostile model plugged in. It tries curl. My plugin says no. It tries an unapproved draft. Also no." |
 | 1:24 | Show the README diagram | "SafeInbox. Your AI can be fooled. Your inbox stays safe." |
 
+**Skill guard add-on (15 seconds):** show the last section of `./demo/run_demo.sh` and say: "Skills are written by
+strangers too. This one copies malware found on skills.sh this month. SafeInbox reads the files, not the badge, and
+blocks it. And if a good skill changes after I accept it, my agent won't start."
+
 **Backup commands**, if you would rather type each step:
 
 ```bash

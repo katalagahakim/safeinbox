@@ -14,7 +14,8 @@
       "stateDir": { "type": "string" },
       "keysDir": { "type": "string" },
       "policyFile": { "type": "string" },
-      "python": { "type": "string" }
+      "python": { "type": "string" },
+      "skillDirs": { "type": "array", "items": { "type": "string" } }
     }
   }
 }

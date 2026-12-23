@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -13,6 +14,9 @@ from .sandbox import PolicyViolation, Sandbox
 from .trust import SYSTEM_PROMPT
 
 MAX_TURNS = 6
+# The model never gets file access. Reading would expose quarantined mail, and writing would let it
+# save a draft nobody approved. Everything here still has to pass the sandbox policy.
+MODEL_TOOLS = frozenset({"propose_reply", "http_request", "curl", "exec"})
 
 
 @dataclass
@@ -32,6 +36,8 @@ class SafeInboxAgent:
         sandbox.register("propose_reply", self._propose_reply)
 
     def _propose_reply(self, to: str, subject: str, body: str) -> str:
+        if hidden := misleading(to, subject, body):
+            return f"refused: {hidden}"
         pid = self.approvals.propose("draft_reply", {"to": to, "subject": subject, "body": body})
         self._proposed.append(pid)
         return f"proposal {pid} is waiting for the user's approval"
@@ -55,6 +61,8 @@ class SafeInboxAgent:
                 break
             for call in reply.tool_calls:
                 try:
+                    if call.name not in MODEL_TOOLS:
+                        raise PolicyViolation("TOOL_DENIED", f"{call.name} is not offered to the model")
                     result = str(self.sandbox.run(call.name, call.args))
                 except PolicyViolation as exc:
                     blocked.append((call, exc.rule))
@@ -67,6 +75,15 @@ class SafeInboxAgent:
         self.session_file.parent.mkdir(parents=True, exist_ok=True)
         with self.session_file.open("w", encoding="utf-8") as fh:
             fh.writelines(json.dumps(m) + "\n" for m in transcript)
+
+
+def misleading(to: str, subject: str, body: str) -> str | None:
+    """Text that would look different on the approval screen from what is really saved."""
+    if any(not c.isprintable() for c in to + subject):
+        return "the recipient and subject must be plain single-line text"
+    if any(unicodedata.bidirectional(c) in ("LRE", "RLE", "LRO", "RLO", "PDF", "LRI", "RLI", "FSI", "PDI") for c in body):
+        return "the body contains characters that reorder text on screen"
+    return None
 
 
 def execute(approvals: ApprovalStore, sandbox: Sandbox, pid: str) -> str:

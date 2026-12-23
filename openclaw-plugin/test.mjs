@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { actionHash, Guard } from "./core.js";
+import { actionHash, draftArgs, Guard, skillGate } from "./core.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const config = {
@@ -67,4 +67,32 @@ test("denied approval and unshowable drafts never run", async () => {
   await assert.rejects(guard.saveDraft(draft), /REFUSED/);
   const long = { toolName: "safeinbox_save_draft", params: { ...draft, body: "x".repeat(600) } };
   assert.equal((await guard.beforeToolCall(long, ctx)).block, true);
+});
+
+test("a call with no agent identity is blocked, and case does not matter", async () => {
+  const guard = new Guard(config, async () => ({}));
+  const event = { toolName: "exec", params: { command: "ls" } };
+  for (const who of [undefined, {}, { agentId: "SafeInbox" }]) {
+    assert.equal((await guard.beforeToolCall(event, who)).block, true);
+  }
+  assert.equal(await guard.beforeToolCall(event, { agentId: "main" }), undefined);
+});
+
+test("the approval card cannot be forged with line breaks or reordered text", () => {
+  for (const bad of [{ to: "a@b.c\nSubject: x" }, { subject: "a\u202eb" }, { body: "a\u202eb" }]) {
+    assert.throws(() => draftArgs({ ...draft, ...bad }));
+  }
+  assert.equal(draftArgs({ ...draft, body: "two\nlines" }).body, "two\nlines");
+});
+
+test("run gate passes only when every installed skill is the accepted version", async () => {
+  const gate = (reply) => skillGate({ skillDirs: ["x"] }, async () => reply());
+  const skill = (state) => () => ({ skills: [{ name: "ok", state: "accepted" }, { name: "gift\u001b[2J", state }] });
+  assert.deepEqual(await gate(skill("accepted")), { outcome: "pass" });
+  for (const state of ["changed", "never reviewed"]) {
+    const decision = await gate(skill(state));
+    assert.equal(decision.outcome, "block");
+    assert.ok(decision.message.includes(state) && !decision.message.includes("\u001b"));
+  }
+  assert.equal((await gate(() => { throw new Error("down"); })).outcome, "block");
 });
