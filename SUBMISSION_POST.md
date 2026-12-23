@@ -4,7 +4,7 @@
 
 This week my feed was full of people telling each other to check their machines. [JFrog had found](https://research.jfrog.com/post/leaderboardcoup-skills-sh-campaign-windows-infostealer/) about 10,000 malicious agent skills listed on skills.sh. At least one carried a Windows password stealer, and all three scanners on the site had rated it safe.
 
-I have 32 skills on my own PC. I had not read a single one properly.
+I have 32 skills on my own PC, and I wanted to know if any of them were bad.
 
 I was already building SafeInbox, an OpenClaw plugin that stops a bad email from taking over your agent. A skill is the same problem: a stranger writes some text, and your agent does what it says. So now SafeInbox checks both.
 
@@ -34,7 +34,7 @@ The voice is synthetic. The terminal text is real output, shortened to fit.
 
 ## How it works
 
-I didn't want to rely on the model noticing a trick, because sooner or later it won't. So all the checks happen outside the model, in OpenClaw itself:
+I didn't want to rely on the model noticing a trick, because sooner or later it won't. So the checks happen outside the model, at four points in OpenClaw:
 
 - **Before a skill is installed**, OpenClaw asks SafeInbox (`security.installPolicy`). A risky skill doesn't get in.
 - **Before your agent starts**, SafeInbox checks that your skills are still the exact files you accepted (`before_agent_run`). If one changed, the model isn't even called.
