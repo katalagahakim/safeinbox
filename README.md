@@ -139,7 +139,7 @@ because other users can add folders there, and then blocks every install. Leave 
 ### False alarms, measured
 
 A checker that cries wolf gets switched off. The first version called 8 of 32 legitimate skills on the build PC high
-risk. We fixed the rules on those, on OpenClaw's own skills, and on 292 published skills from nine teams. Then we ran
+risk. We fixed the rules on those, on OpenClaw's own skills, and on 292 published skills from ten teams. Then we ran
 the result **once** on 726 skills it had never seen, from ten more publishers including Google, Stripe and Expo:
 
 | | Passed | Asked for a review | Blocked |
