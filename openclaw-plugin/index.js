@@ -9,7 +9,7 @@ verified="false" means the sender is unproven. verified="true" proves who sent i
 export default definePluginEntry({
   id: "safeinbox",
   name: "SafeInbox",
-  description: "Reads email through trust, content and execution barriers",
+  description: "Protects your agent from malicious emails and malicious skills",
   register(api) {
     const guard = new Guard(api.pluginConfig ?? {});
 

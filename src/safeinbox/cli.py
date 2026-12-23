@@ -12,8 +12,10 @@ from .agent import SafeInboxAgent, execute, execute_hashed
 from .approval import ApprovalError, ApprovalStore, action_hash
 from .crypto import generate_age_identity, generate_signing_key, seal
 from .llm_adapter import HijackableMockLLM, LLMError, OpenClawClient
+from .machine import home_folders, scan, stealer_traces
 from .models import TriageItem
 from .pipeline import Pipeline, wrapped
+from .report import build, log_event
 from .sandbox import Policy, PolicyViolation, Sandbox
 from .skills import ALLOW, BLOCK, Review, SkillError, SkillLedger, decide, load_publishers, review, sign
 
@@ -83,6 +85,12 @@ def cmd_approve(ns: argparse.Namespace) -> int:
 
 def cmd_execute(ns: argparse.Namespace) -> int:
     print("Draft saved:", execute(ApprovalStore(Path(ns.state)), make_sandbox(ns), ns.id))
+    log_event(Path(ns.state), "draft_saved")
+    return 0
+
+
+def cmd_report(ns: argparse.Namespace) -> int:
+    print(build(Path(ns.state), ns.days))
     return 0
 
 
@@ -130,6 +138,7 @@ def cmd_check_tool(ns: argparse.Namespace) -> int:
         make_sandbox(ns).check(call["tool"], call["args"])
         print(json.dumps({"allowed": True}))
     except PolicyViolation as exc:
+        log_event(Path(ns.state), "tool_denied", tool=str(call["tool"])[:80], rule=exc.rule)
         print(json.dumps({"allowed": False, "rule": exc.rule, "detail": exc.detail}))
     return 0
 
@@ -138,6 +147,7 @@ def cmd_save_draft(ns: argparse.Namespace) -> int:
     call = json.load(sys.stdin)
     try:
         path = execute_hashed(make_sandbox(ns), call["args"], call["approved_sha256"])
+        log_event(Path(ns.state), "draft_saved")
         print(json.dumps({"ok": True, "path": path}))
     except (ApprovalError, PolicyViolation) as exc:
         print(json.dumps({"ok": False, "error": str(exc)}))
@@ -183,7 +193,9 @@ def cmd_skill_approve(ns: argparse.Namespace) -> int:
 def cmd_skill_status(ns: argparse.Namespace) -> int:
     rows = [row for folder in ns.dirs for row in SkillLedger(Path(ns.state)).status(Path(folder))]
     bad = [row for row in rows if row["state"] != "accepted"]
-    if ns.json:
+    if ns.json:  # the OpenClaw run gate asks this way
+        if bad:
+            log_event(Path(ns.state), "run_stopped", skills=[{"name": r["name"][:80], "state": r["state"]} for r in bad[:20]])
         print(json.dumps({"skills": rows}))
         return 0
     for row in rows:
@@ -193,6 +205,55 @@ def cmd_skill_status(ns: argparse.Namespace) -> int:
     return 1 if bad else 0
 
 
+def cmd_skill_scan(ns: argparse.Namespace) -> int:
+    folders = [Path(d) for d in ns.dirs] or home_folders(Path.home())
+    if missing := [d for d in folders if not d.is_dir()]:
+        print(f"error: not a folder: {missing[0]}", file=sys.stderr)
+        return 1
+    result = scan(folders, publishers(ns))
+    order = {BLOCK: 0, ALLOW: 2}
+    rows = sorted(result.skills, key=lambda row: (order.get(row[1].decision, 1), str(row[0])))
+    risky = [r for r in rows if r[1].decision == BLOCK]
+    unsure = [r for r in rows if r[1].decision not in (BLOCK, ALLOW)]
+    if not ns.dirs and not ns.json:
+        print("Looking for files the December 2026 password stealer leaves on Windows...", flush=True)
+    traces = None if ns.dirs else stealer_traces()
+    stolen = bool(traces) or any("KNOWN_CAMPAIGN" in found.rules for _, found in risky)
+    if ns.json:
+        print(json.dumps({"skills": [{"path": str(p), "name": r.name, "decision": r.decision, "rules": r.rules}
+                                     for p, r in rows],
+                          "unreadable": [str(p) for p in result.unreadable], "stealerTraces": traces}))
+        return 2 if risky or traces else 1 if unsure or result.unreadable else 0
+
+    print("Reading only. Nothing is changed, uploaded or run.")
+    for folder in folders:
+        print(f"  looked in {one_line(str(folder))}")
+    if not folders:
+        print("  no skill folders in your home folder")
+    for path, found in risky + unsure:
+        print(f"\n{'HIGH RISK' if found.decision == BLOCK else 'LOOK AT IT'}  {one_line(found.name)}\n  {one_line(str(path))}")
+        shown = {}
+        for f in found.findings:
+            shown.setdefault(f.rule, f)
+        for f in shown.values():
+            print(f"  {f.rule}: {f.message}" + (f" ({one_line(f.file)}{f':{f.line}' if f.line else ''})" if f.file else ""))
+    for path in result.unreadable:
+        print(f"\nCOULD NOT OPEN  {one_line(str(path))}")
+    for trace in traces or []:
+        print(f"\nSTEALER TRACE  {one_line(trace)}")
+    print(f"\n{len(rows)} skills: {len(risky)} high risk, {len(unsure)} to look at, {len(rows) - len(risky) - len(unsure)} with nothing found.")
+    if traces == []:
+        print("No known files from the December 2026 password stealer were found on Windows.")
+    if stolen:
+        print("\nThis matches the December 2026 password stealer. If you use Windows or WSL, assume it ran: disconnect this\n"
+              "computer, then from ANOTHER device change your passwords, sign out everywhere, replace your keys and move\n"
+              "any crypto wallets. Reinstall Windows. Deleting the skill is not enough.")
+    elif risky:
+        print("Do not use a high-risk skill until you have read the lines above. If you don't recognise it, delete its folder.")
+    print("A clean result means nothing matched. It is not proof that no skill ever did harm.")
+    return 2 if risky or traces else 1 if unsure or result.unreadable else 0
+
+
 def cmd_skill_sign(ns: argparse.Namespace) -> int:
     print("Signed:", sign(Path(ns.dir), ns.publisher, Path(ns.signing_key).read_text("utf-8").strip()))
     return 0
@@ -200,10 +261,15 @@ def cmd_skill_sign(ns: argparse.Namespace) -> int:
 
 def cmd_skill_policy(ns: argparse.Namespace) -> int:
     """OpenClaw's security.installPolicy command: JSON in, JSON out. Any failure means block."""
+    name = "unknown"
     try:
-        reply = decide(json.load(sys.stdin), SkillLedger(Path(ns.state)), publishers(ns))
+        request = json.load(sys.stdin)
+        name = str(request.get("targetName"))[:80]
+        reply = decide(request, SkillLedger(Path(ns.state)), publishers(ns))
     except Exception as exc:  # a crash must never read as approval
         reply = {"protocolVersion": 1, "decision": BLOCK, "reason": f"SafeInbox could not finish: {type(exc).__name__}"}
+    why = dict.fromkeys(f["message"].lower() for f in reply.get("findings", []))
+    log_event(Path(ns.state), "skill_install", name=name, decision=reply["decision"], why=list(why)[:4])
     print(json.dumps(reply))
     return 0
 
@@ -232,6 +298,8 @@ def parser() -> argparse.ArgumentParser:
     approve.add_argument("id")
     approve.add_argument("--yes", action="store_true", help="skip the prompt")
     add("execute", cmd_execute, "save an approved reply as a draft").add_argument("id")
+    report = add("report", cmd_report, "what was stopped lately, in plain words")
+    report.add_argument("--days", type=int, default=7)
     add("keygen", cmd_keygen, "create your own keys").add_argument("dir")
     sealer = add("seal", cmd_seal, "encrypt and sign an .eml for someone")
     sealer.add_argument("eml")
@@ -251,6 +319,9 @@ def parser() -> argparse.ArgumentParser:
         s.set_defaults(fn=fn)
         return s
 
+    scanner = add_skill("scan", cmd_skill_scan, "check every skill already on this computer")
+    scanner.add_argument("dirs", nargs="*", help="folders to search (default: the known skill folders in your home)")
+    scanner.add_argument("--json", action="store_true")
     add_skill("check", cmd_skill_check, "read every file in a skill and explain what is risky").add_argument("dir")
     ok = add_skill("approve", cmd_skill_approve, "accept a skill's exact contents after reading the warnings")
     ok.add_argument("dir")

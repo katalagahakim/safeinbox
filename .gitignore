@@ -8,3 +8,4 @@ node_modules/
 .env
 .safeinbox/
 demo/out/
+openclaw-plugin/dist/

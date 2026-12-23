@@ -1,10 +1,15 @@
 // Plugin logic with no OpenClaw imports, so `node --test` can exercise it alone.
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
-const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+// The ClawHub package carries its Python side in ./python. In the repository it sits one folder up.
+const BUNDLED = existsSync(path.join(HERE, "python", "src"));
+const REPO = BUNDLED ? path.join(HERE, "python") : path.resolve(HERE, "..");
 const APPROVAL_TTL_MS = 10 * 60 * 1000;
 const MAX_CARD = 512; // OpenClaw truncates approval descriptions beyond this
 // Read-only catalogue lookups. OpenClaw defers plugin tools behind these, so a model needs them.
@@ -50,7 +55,7 @@ export function draftArgs(params) {
 /** Run the Python CLI. Input travels on stdin, never through a shell or the process list. */
 export function runSafeInbox(config, args, input) {
   const root = config.repo ?? REPO;
-  const global = ["--state", config.stateDir ?? path.join(root, ".safeinbox")];
+  const global = ["--state", config.stateDir ?? path.join(BUNDLED ? homedir() : root, ".safeinbox")];
   if (config.keysDir) global.push("--keys", config.keysDir);
   if (config.policyFile) global.push("--policy", config.policyFile);
   return new Promise((resolve, reject) => {
@@ -108,8 +113,8 @@ export class Guard {
         severity: "warning",
         allowedDecisions: ["allow-once", "deny"],
         timeoutMs: 120_000,
-        // VERIFY: OpenClaw must call this before execute(). If it did not, the draft would be
-        // refused, never saved unapproved. Grant one approval in a live channel to confirm.
+        // OpenClaw calls this before execute(). demo/approval_live.py checks that on a real Gateway.
+        // If it ever stopped, drafts would be refused, never saved unapproved.
         onResolution: (decision) => {
           if (decision === "allow-once") this.approved.set(hash, Date.now() + APPROVAL_TTL_MS);
         },

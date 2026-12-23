@@ -1,13 +1,16 @@
 {
   "name": "openclaw-safeinbox",
-  "version": "0.1.0",
-  "description": "SafeInbox plugin for OpenClaw: reads email through three security barriers",
+  "version": "0.2.0",
+  "description": "Protects an OpenClaw agent from malicious emails and malicious skills",
   "type": "module",
-  "files": ["index.js", "core.js", "openclaw.plugin.json"],
+  "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/katalagahakim/safeinbox.git", "directory": "openclaw-plugin" },
+  "files": ["index.js", "core.js", "openclaw.plugin.json", "openclaw.example.json5", "python"],
   "scripts": { "test": "node --test test.mjs" },
   "peerDependencies": { "openclaw": ">=2026.3.24-beta.2" },
   "openclaw": {
     "extensions": ["./index.js"],
+    "build": { "openclawVersion": "2026.12.16" },
     "compat": { "pluginApi": ">=2026.3.24-beta.2", "minGatewayVersion": "2026.3.24-beta.2" }
   }
 }

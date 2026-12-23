@@ -87,13 +87,12 @@ def _normalise(text: str) -> tuple[str, list[int] | None]:
     """Undo visual disguises. Returns the text and a map back to original offsets."""
     if text.isascii():
         return text, None
+    plain = {ch: "" if _is_invisible(ch) else unicodedata.normalize("NFKC", ch).lower().translate(_CONFUSABLES)
+             for ch in set(text) if not ch.isascii()}
     out: list[str] = []
     offsets: list[int] = []
     for i, ch in enumerate(text):
-        if _is_invisible(ch):
-            continue
-        if not ch.isascii():
-            ch = unicodedata.normalize("NFKC", ch).lower().translate(_CONFUSABLES)
+        ch = plain.get(ch, ch)
         out.append(ch)
         offsets.extend([i] * len(ch))
     return "".join(out), offsets
@@ -116,8 +115,9 @@ def _hidden_unicode(text: str) -> list[ScanHit]:
     if text.isascii():
         return []
     hits = []
-    for i, ch in enumerate(text):
-        if ch.isascii() or not _is_invisible(ch):
+    invisible = {ch for ch in set(text) if not ch.isascii() and _is_invisible(ch)}
+    for i, ch in enumerate(text) if invisible else ():
+        if ch not in invisible:
             continue
         prev = text[i - 1] if i else ""
         # A joiner or style mark on an emoji is ordinary text.
@@ -127,6 +127,10 @@ def _hidden_unicode(text: str) -> list[ScanHit]:
         hits.append(ScanHit("HIDDEN_CONTENT", H, f"U+{ord(ch):04X}", i))
         break  # one hit is enough evidence, and a flood must not bloat the log
     for m in _WORD.finditer(text):
+        greek = sum("\u0370" <= c <= "\u03ff" for c in m[0])
+        if greek == 1 and len(re.findall("[A-Za-z]", m[0])) <= 2 and all(
+                c.isascii() or "\u0370" <= c <= "\u03ff" for c in m[0]):
+            continue  # a unit or a symbol: 100\u03bcs, \u03c3_A
         if _LOOKALIKE.search(m[0]) and _LATIN.search(m[0]):
             hits.append(ScanHit("HIDDEN_CONTENT", H, f"homoglyph: {m[0][:60]}", m.start()))
             break

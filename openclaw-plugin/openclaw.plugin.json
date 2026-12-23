@@ -1,7 +1,7 @@
 {
   "id": "safeinbox",
   "name": "SafeInbox",
-  "description": "Reads email through trust, content and execution barriers",
+  "description": "Protects your agent from malicious emails and malicious skills",
   "contracts": { "tools": ["safeinbox_inbox", "safeinbox_save_draft"] },
   "activation": { "onStartup": true },
   "configSchema": {

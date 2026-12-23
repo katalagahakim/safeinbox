@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        demo: [openclaw_live, skills_live]
+        demo: [openclaw_live, skills_live, approval_live]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

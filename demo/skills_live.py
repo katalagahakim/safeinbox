@@ -50,7 +50,7 @@ class Profile:
         plugin["hooks"] = {"allowConversationAccess": True}
         if gate:
             cfg["security"] = {"installPolicy": {"enabled": True, "targets": ["skill"], "exec": {
-                "source": "exec", "command": str(Path(sys.executable).resolve()),
+                "source": "exec", "timeoutMs": 60_000, "command": str(Path(sys.executable).resolve()),
                 "args": ["-m", "safeinbox", "--state", str(self.state), "skill", "policy"],
                 "env": {"PYTHONPATH": os.pathsep.join([str(ROOT / "src"), *(p for p in sys.path if "site-packages" in p)])},
                 "passEnv": ["SYSTEMROOT", "PATH"]}}}
