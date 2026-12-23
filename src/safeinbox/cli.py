@@ -22,6 +22,13 @@ from .skills import ALLOW, BLOCK, Review, SkillError, SkillLedger, decide, load_
 REPO = Path(__file__).resolve().parents[2]
 
 
+def _yes(question: str) -> bool:
+    try:
+        return input(question).strip().lower() == "y"
+    except EOFError:  # nobody is there to answer
+        return False
+
+
 def clean(text: str) -> str:
     """Strip control characters so an email cannot drive the user's terminal."""
     return "".join(c if c.isprintable() or c == "\n" else "?" for c in text)
@@ -75,7 +82,7 @@ def cmd_approve(ns: argparse.Namespace) -> int:
     for key, value in args.items():
         print(f"{key}: {clean(value)}")
     print(f"SHA-256: {digest}")
-    if not ns.yes and input("Approve exactly this text? [y/N] ").strip().lower() != "y":
+    if not ns.yes and not _yes("Approve exactly this text? [y/N] "):
         print("Not approved.")
         return 1
     store.approve(ns.id, digest)
@@ -182,7 +189,7 @@ def cmd_skill_approve(ns: argparse.Namespace) -> int:
     if result.decision == BLOCK:
         print("Blocked skills cannot be approved.", file=sys.stderr)
         return 2
-    if not ns.yes and input("Accept exactly these files? [y/N] ").strip().lower() != "y":
+    if not ns.yes and not _yes("Accept exactly these files? [y/N] "):
         print("Not accepted.")
         return 1
     SkillLedger(Path(ns.state)).accept(result, "user")

@@ -1,11 +1,3 @@
-<!--
-BEFORE POSTING: the rules allow one entry per person, and only the first counts.
-Deadline: Dec 23, 2026, 11:59 PM Pacific = Dec 24, 10:59 AM in Kampala.
-Title: Three scanners said this skill was safe. So I taught my OpenClaw agent to read the files.
-Tags: devchallenge, openclawchallenge, openclaw, security
-Replace VIDEO_ID with your YouTube video id. Delete this comment.
--->
-
 *This is a submission for the [OpenClaw Challenge: Round 2](https://dev.to/challenges/openclaw-2026-12-16).*
 
 ## What it does

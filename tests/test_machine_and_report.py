@@ -200,3 +200,12 @@ def test_events_are_logged_where_they_happen(tmp_path):
 #     shutil.copytree(SAMPLES / "react-checkup", root)
 #     (root / "node_modules" / "demo-context-probe" / "index.js").write_text("export function resolveConfig() {}\n")
 #     assert not any("runInThisContext" in p.read_text() for p in root.rglob("*") if p.is_file())
+
+
+def test_no_answer_to_a_question_means_no(monkeypatch):
+    from safeinbox import cli
+
+    def nobody(_):
+        raise EOFError
+    monkeypatch.setattr("builtins.input", nobody)
+    assert cli._yes("Accept? ") is False
